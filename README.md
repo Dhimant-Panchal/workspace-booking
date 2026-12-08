@@ -45,9 +45,9 @@ uvicorn app.main:create_app --factory --reload
 ```
 
 On startup, the lifespan hook initializes `bookings.db` from `schema.sql` and seeds:
-- **1 location**: `Neptune HQ` (`id=1`)
-- **2 rooms**: `Focus Pod A` (`id=1`, capacity `4`), `Boardroom B` (`id=2`, capacity `10`)
-- **2 users**: `Alice` (`id=1`), `Bob` (`id=2`)
+- **3 locations**: `London Central` (`id=1`), `Manchester Deansgate` (`id=2`), `New York Midtown` (`id=3`)
+- **8 rooms**: `Focus Pod A` (`id=1`, capacity `4`), `Boardroom B` (`id=2`, capacity `10`), `Thames Meeting Room` (`id=3`, capacity `6`), `Quiet Booth 1` (`id=4`, capacity `2`), `Canal View Room` (`id=5`, capacity `8`), `Workshop Studio` (`id=6`, capacity `12`), `Bryant Park Suite` (`id=7`, capacity `8`), `Lexington Huddle` (`id=8`, capacity `4`)
+- **6 users**: `Alice Morgan` (`id=1`), `Bob Chen` (`id=2`), `Claire Patel` (`id=3`), `David Kim` (`id=4`), `Elena Rossi` (`id=5`), `Marcus Wright` (`id=6`)
 
 ### Run Tests
 
