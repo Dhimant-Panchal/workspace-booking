@@ -44,10 +44,39 @@ workspace-booking-api/
 uvicorn app.main:create_app --factory --reload
 ```
 
-On startup, the lifespan hook initializes `bookings.db` from `schema.sql` and seeds:
-- **3 locations**: `London Central` (`id=1`), `Manchester Deansgate` (`id=2`), `New York Midtown` (`id=3`)
-- **8 rooms**: `Focus Pod A` (`id=1`, capacity `4`), `Boardroom B` (`id=2`, capacity `10`), `Thames Meeting Room` (`id=3`, capacity `6`), `Quiet Booth 1` (`id=4`, capacity `2`), `Canal View Room` (`id=5`, capacity `8`), `Workshop Studio` (`id=6`, capacity `12`), `Bryant Park Suite` (`id=7`, capacity `8`), `Lexington Huddle` (`id=8`, capacity `4`)
-- **6 users**: `Alice Morgan` (`id=1`), `Bob Chen` (`id=2`), `Claire Patel` (`id=3`), `David Kim` (`id=4`), `Elena Rossi` (`id=5`), `Marcus Wright` (`id=6`)
+On startup, the lifespan hook initializes `bookings.db` from `schema.sql` and seeds the following records:
+
+#### Locations
+
+| ID | Name | Timezone |
+| :--- | :--- | :--- |
+| `1` | London Central | `Europe/London` |
+| `2` | Manchester Deansgate | `Europe/London` |
+| `3` | New York Midtown | `America/New_York` |
+
+#### Rooms
+
+| ID | Location ID | Name | Capacity |
+| :--- | :--- | :--- | :--- |
+| `1` | `1` | Focus Pod A | `4` |
+| `2` | `1` | Boardroom B | `10` |
+| `3` | `1` | Thames Meeting Room | `6` |
+| `4` | `1` | Quiet Booth 1 | `2` |
+| `5` | `2` | Canal View Room | `8` |
+| `6` | `2` | Workshop Studio | `12` |
+| `7` | `3` | Bryant Park Suite | `8` |
+| `8` | `3` | Lexington Huddle | `4` |
+
+#### Users
+
+| ID | Full Name | Email |
+| :--- | :--- | :--- |
+| `1` | Alice Morgan | `alice.morgan@example.com` |
+| `2` | Bob Chen | `bob.chen@example.com` |
+| `3` | Claire Patel | `claire.patel@example.com` |
+| `4` | David Kim | `david.kim@example.com` |
+| `5` | Elena Rossi | `elena.rossi@example.com` |
+| `6` | Marcus Wright | `marcus.wright@example.com` |
 
 ### Run Tests
 
