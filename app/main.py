@@ -8,8 +8,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI, Request, Response, status
 from fastapi.responses import JSONResponse
 
-from app.db import get_connection, init_db
-from app.schemas import BookingCreate, BookingResponse
+from app.db import get_connection, init_db, reset_db
+from app.schemas import BookingCreate, BookingResponse, ResetResponse
 from app.service import (
     BadRequestError,
     ConflictError,
@@ -87,5 +87,16 @@ def create_app(db_path: Path | str = Path("bookings.db")) -> FastAPI:
         conn: sqlite3.Connection = Depends(get_db),
     ) -> list[BookingResponse]:
         return list_room_bookings(conn, room_id, include_cancelled=include_cancelled)
+
+    @app.post(
+        "/reset",
+        response_model=ResetResponse,
+        status_code=status.HTTP_200_OK,
+    )
+    def post_reset(
+        conn: sqlite3.Connection = Depends(get_db),
+    ) -> ResetResponse:
+        reset_db(conn)
+        return ResetResponse(status="reset")
 
     return app

@@ -64,6 +64,7 @@ python -m pytest -v
 | `POST` | `/bookings` | Create a booking (or replay idempotently) | `201`, `200`, `400`, `404`, `409`, `422` |
 | `POST` | `/bookings/{booking_id}/cancel` | Soft-cancel a booking (`CANCELLED`) | `200`, `404` |
 | `GET` | `/rooms/{room_id}/bookings` | List room bookings (`?include_cancelled=true` optional) | `200`, `404` |
+| `POST` | `/reset` | Reset database to initial seeded state | `200` |
 
 ### Example Request
 

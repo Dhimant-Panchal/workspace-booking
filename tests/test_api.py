@@ -191,3 +191,26 @@ def test_cancellation_frees_slot(client: TestClient) -> None:
     active = client.get("/rooms/2/bookings")
     assert active.status_code == 200
     assert [b["id"] for b in active.json()] == [rebooked.json()["id"]]
+
+
+def test_reset_restores_initial_state(client: TestClient) -> None:
+    payload = {
+        "room_id": 1,
+        "user_id": 1,
+        "attendee_count": 2,
+        "start_time": "2026-12-10T10:00:00Z",
+        "end_time": "2026-12-10T11:00:00Z",
+        "idempotency_key": "reset-check-1",
+    }
+    created = client.post("/bookings", json=payload)
+    assert created.status_code == 201
+    assert len(client.get("/rooms/1/bookings").json()) == 1
+
+    reset_resp = client.post("/reset")
+    assert reset_resp.status_code == 200
+    assert reset_resp.json() == {"status": "reset"}
+    assert client.get("/rooms/1/bookings").json() == []
+
+    recreated = client.post("/bookings", json=payload)
+    assert recreated.status_code == 201
+    assert recreated.json()["id"] == 1

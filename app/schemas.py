@@ -46,3 +46,7 @@ class BookingResponse(BaseModel):
     end_utc: datetime
     status: Literal["CONFIRMED", "CANCELLED"]
     created_at: datetime
+
+
+class ResetResponse(BaseModel):
+    status: Literal["reset"]
