@@ -12,9 +12,56 @@ def _ensure_timezone_aware(value: datetime) -> datetime:
     return value
 
 
+def _normalize_email(value: str) -> str:
+    cleaned = value.strip().lower()
+    if "@" not in cleaned or "." not in cleaned.split("@", 1)[-1]:
+        raise ValueError("invalid email address")
+    return cleaned
+
+
+class UserRegister(BaseModel):
+    email: str = Field(min_length=3)
+    full_name: str = Field(min_length=1)
+    password: str = Field(min_length=6)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+    @field_validator("full_name")
+    @classmethod
+    def validate_full_name(cls, value: str) -> str:
+        stripped = value.strip()
+        if not stripped:
+            raise ValueError("full_name must not be blank")
+        return stripped
+
+
+class UserLogin(BaseModel):
+    email: str = Field(min_length=3)
+    password: str = Field(min_length=1)
+
+    @field_validator("email")
+    @classmethod
+    def validate_email(cls, value: str) -> str:
+        return _normalize_email(value)
+
+
+class UserResponse(BaseModel):
+    id: int
+    email: str
+    full_name: str
+
+
+class AuthResponse(BaseModel):
+    token: str
+    token_type: Literal["bearer"] = "bearer"
+    user: UserResponse
+
+
 class BookingCreate(BaseModel):
     room_id: int = Field(gt=0)
-    user_id: int = Field(gt=0)
     attendee_count: int = Field(gt=0)
     start_time: datetime
     end_time: datetime
@@ -75,6 +122,8 @@ class BookingResponse(BaseModel):
     id: int
     room_id: int
     user_id: int
+    user_name: str
+    room_name: str
     idempotency_key: str
     attendee_count: int
     start_utc: datetime
@@ -90,12 +139,6 @@ class RoomResponse(BaseModel):
     location_timezone: str
     name: str
     capacity: int
-
-
-class UserResponse(BaseModel):
-    id: int
-    email: str
-    full_name: str
 
 
 class ResetResponse(BaseModel):

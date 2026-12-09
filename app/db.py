@@ -3,7 +3,10 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
+from app.auth import hash_password
+
 SCHEMA_PATH = Path(__file__).resolve().parent.parent / "schema.sql"
+DEMO_PASSWORD = "password123"
 
 
 def get_connection(db_path: Path | str) -> sqlite3.Connection:
@@ -36,15 +39,19 @@ def _seed_data(conn: sqlite3.Connection) -> None:
             (8, 3, "Lexington Huddle", 4),
         ],
     )
+    seeded_users = [
+        (1, "alice.morgan@example.com", "Alice Morgan"),
+        (2, "bob.chen@example.com", "Bob Chen"),
+        (3, "claire.patel@example.com", "Claire Patel"),
+        (4, "david.kim@example.com", "David Kim"),
+        (5, "elena.rossi@example.com", "Elena Rossi"),
+        (6, "marcus.wright@example.com", "Marcus Wright"),
+    ]
     conn.executemany(
-        "INSERT OR IGNORE INTO users (id, email, full_name) VALUES (?, ?, ?)",
+        "INSERT OR IGNORE INTO users (id, email, full_name, password_hash) VALUES (?, ?, ?, ?)",
         [
-            (1, "alice.morgan@example.com", "Alice Morgan"),
-            (2, "bob.chen@example.com", "Bob Chen"),
-            (3, "claire.patel@example.com", "Claire Patel"),
-            (4, "david.kim@example.com", "David Kim"),
-            (5, "elena.rossi@example.com", "Elena Rossi"),
-            (6, "marcus.wright@example.com", "Marcus Wright"),
+            (uid, email, name, hash_password(DEMO_PASSWORD))
+            for uid, email, name in seeded_users
         ],
     )
 
@@ -71,6 +78,7 @@ def init_db(db_path: Path | str) -> None:
 def reset_db(conn: sqlite3.Connection) -> None:
     conn.execute("BEGIN IMMEDIATE;")
     try:
+        conn.execute("DELETE FROM sessions;")
         conn.execute("DELETE FROM bookings;")
         conn.execute("DELETE FROM rooms;")
         conn.execute("DELETE FROM users;")

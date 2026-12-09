@@ -1,35 +1,39 @@
-# Workspace Booking API
+# Workspace Booking
 
-A self-contained **Room & Resource Booking API** built with **FastAPI**, **raw `sqlite3`** (no ORM), **Pydantic v2**, and **pytest**.
+A full-stack **Room & Resource Booking Application** built with **FastAPI**, **raw `sqlite3`** (no ORM), **Pydantic v2**, **vanilla HTML/CSS/JS**, and **pytest**.
 
-Designed for strict correctness under concurrency: transactional `BEGIN IMMEDIATE` locking with SQLite WAL mode, half-open UTC interval overlap detection, idempotent retries, booking updates/cancellations, and clean separation between HTTP transport and domain logic.
+Designed for strict correctness under concurrency and clean security boundaries: salted PBKDF2-SHA256 password hashing, SHA-256 hashed bearer sessions, transactional `BEGIN IMMEDIATE` locking with SQLite WAL mode, half-open UTC interval overlap detection, idempotent retries, and booking updates/cancellations.
 
 ---
 
 ## Architecture
 
 ```text
-workspace-booking-api/
-├── schema.sql          # 3NF SQLite DDL, CHECK/FK constraints, and composite index
+workspace-booking/
+├── schema.sql          # 3NF SQLite DDL (locations, rooms, users, sessions, bookings)
 ├── requirements.txt    # Runtime and test dependencies
 ├── pyproject.toml      # Pytest configuration
 ├── app/
+│   ├── auth.py         # PBKDF2-SHA256 password hashing & constant-time verification
 │   ├── db.py           # Connection factory (FKs, busy_timeout, WAL) & seeding/reset
 │   ├── schemas.py      # Pydantic v2 request/response models & timezone validation
-│   ├── service.py      # Transactional booking logic & domain exceptions
-│   └── main.py         # FastAPI app factory, lifespan init, error handlers & routes
+│   ├── service.py      # Transactional auth & booking logic + domain exceptions
+│   └── main.py         # FastAPI app factory, static UI serving, auth DI & routes
+├── static/
+│   ├── index.html      # Interactive scheduling dashboard & auth/edit modals
+│   ├── styles.css      # Responsive workspace UI styling
+│   └── app.js          # Frontend client interacting with REST & auth endpoints
 └── tests/
-    └── test_api.py     # API, schema constraint, and multi-threaded concurrency tests
+    └── test_api.py     # Auth, API, schema constraint, and concurrency test suite
 ```
 
 ### Key Design Guarantees
 
-- **3NF Relational Schema**: Normalized `locations`, `rooms`, `users`, and `bookings` tables with foreign keys (`PRAGMA foreign_keys = ON`) and `CHECK` constraints (`capacity > 0`, `attendee_count > 0`, valid UTC ISO-8601 timestamps with `unixepoch(..., 'subsec')` chronological verification, valid `status`).
-- **Concurrency-Safe Writes**: Booking creation, updates, cancellation, and database resets run inside explicit `BEGIN IMMEDIATE` transactions with `WAL` journaling and `busy_timeout = 5000`.
-- **Half-Open Interval Overlap Check**: Uses `[start_utc, end_utc)` semantics (`start_utc < requested_end AND end_utc > requested_start`) backed by `idx_bookings_room_status_time (room_id, status, start_utc, end_utc)`. Back-to-back bookings (e.g. `10:00–11:00` and `11:00–12:00`) are permitted; overlapping ones return `409 Conflict`. Updates exclude the booking's own `id` (`AND id != ?`) so rescheduling works cleanly without self-conflict.
-- **UTC Normalisation**: Inputs require timezone-aware ISO-8601 datetimes and are normalised to canonical fixed-width UTC timestamps (`%Y-%m-%dT%H:%M:%S.%fZ`).
-- **Idempotency**: Repeated `POST /bookings` requests with the same `idempotency_key` and payload return `200 OK` with the existing booking instead of duplicating; mismatched payloads with an existing key return `409 Conflict`.
-- **Soft-Delete Cancellations**: Cancelling marks `status = 'CANCELLED'`, preserving audit history while immediately freeing the room slot.
+- **Hashed Credentials & Ownership Enforcement**: Passwords are never stored in plaintext—`app/auth.py` salts and hashes passwords with `PBKDF2-HMAC-SHA256` (100,000 iterations) and verifies with `hmac.compare_digest`. Session tokens are generated with `secrets.token_urlsafe(32)` and stored hashed (`SHA-256`) in `sessions`. Booking creation derives `user_id` from the authenticated session, and updates/cancellations enforce ownership (`403 Forbidden`).
+- **3NF Relational Schema**: Normalized `locations`, `rooms`, `users`, `sessions`, and `bookings` tables with foreign keys (`PRAGMA foreign_keys = ON`) and `CHECK` constraints (`capacity > 0`, `attendee_count > 0`, valid UTC ISO-8601 timestamps verified via `unixepoch(..., 'subsec')`, valid `status`).
+- **Concurrency-Safe Writes**: Booking creation, updates, cancellation, auth session writes, and resets run inside explicit `BEGIN IMMEDIATE` transactions with `WAL` journaling and `busy_timeout = 5000`.
+- **Half-Open Interval Overlap Check**: Uses `[start_utc, end_utc)` semantics (`start_utc < requested_end AND end_utc > requested_start`) backed by `idx_bookings_room_status_time (room_id, status, start_utc, end_utc)`. Back-to-back bookings are permitted; overlapping ones return `409 Conflict`. Updates exclude the booking's own `id` (`AND id != ?`).
+- **UTC Normalisation & Idempotency**: Inputs require timezone-aware ISO-8601 datetimes normalised to canonical fixed-width UTC (`%Y-%m-%dT%H:%M:%S.%fZ`). Repeated `POST /bookings` requests with the same `idempotency_key` and payload return `200 OK`; mismatched payloads return `409 Conflict`.
 
 ---
 
@@ -50,9 +54,10 @@ python -m pip install -r requirements.txt
 uvicorn app.main:create_app --factory --reload
 ```
 
-Open interactive Swagger docs at `http://127.0.0.1:8000/docs`.
+- **Web App**: `http://127.0.0.1:8000/`
+- **Interactive API Docs**: `http://127.0.0.1:8000/docs`
 
-On startup, the lifespan hook initializes `bookings.db` from `schema.sql` (enabling WAL mode) and seeds the following records:
+On startup, the lifespan hook initializes `bookings.db` from `schema.sql` (enabling WAL mode) and seeds the following records (all seeded users share demo password `password123`, stored salted & PBKDF2-hashed):
 
 #### Locations
 
@@ -77,14 +82,14 @@ On startup, the lifespan hook initializes `bookings.db` from `schema.sql` (enabl
 
 #### Users
 
-| ID | Full Name | Email |
-| :--- | :--- | :--- |
-| `1` | Alice Morgan | `alice.morgan@example.com` |
-| `2` | Bob Chen | `bob.chen@example.com` |
-| `3` | Claire Patel | `claire.patel@example.com` |
-| `4` | David Kim | `david.kim@example.com` |
-| `5` | Elena Rossi | `elena.rossi@example.com` |
-| `6` | Marcus Wright | `marcus.wright@example.com` |
+| ID | Full Name | Email | Demo Password |
+| :--- | :--- | :--- | :--- |
+| `1` | Alice Morgan | `alice.morgan@example.com` | `password123` |
+| `2` | Bob Chen | `bob.chen@example.com` | `password123` |
+| `3` | Claire Patel | `claire.patel@example.com` | `password123` |
+| `4` | David Kim | `david.kim@example.com` | `password123` |
+| `5` | Elena Rossi | `elena.rossi@example.com` | `password123` |
+| `6` | Marcus Wright | `marcus.wright@example.com` | `password123` |
 
 ### Run Tests
 
@@ -96,42 +101,18 @@ python -m pytest -v
 
 ## API Reference
 
-| Method | Endpoint | Description | Status Codes |
-| :--- | :--- | :--- | :--- |
-| `GET` | `/rooms` | List all rooms with location details | `200` |
-| `GET` | `/users` | List all users | `200` |
-| `POST` | `/bookings` | Create a booking (or replay idempotently) | `201`, `200`, `400`, `404`, `409`, `422` |
-| `GET` | `/bookings/{booking_id}` | Retrieve a single booking by ID | `200`, `404` |
-| `PATCH` | `/bookings/{booking_id}` | Update room, attendees, or time window | `200`, `400`, `404`, `409`, `422` |
-| `POST` | `/bookings/{booking_id}/cancel` | Soft-cancel a booking (`CANCELLED`) | `200`, `404` |
-| `GET` | `/rooms/{room_id}/bookings` | List room bookings (`?include_cancelled=true`, `start_from`, `end_to`) | `200`, `400`, `404`, `422` |
-| `POST` | `/reset` | Reset database to initial seeded state (when `ALLOW_RESET=true`) | `200`, `404` |
-
-### Example Request
-
-```bash
-curl -X POST http://127.0.0.1:8000/bookings \
-  -H "Content-Type: application/json" \
-  -d '{
-    "room_id": 1,
-    "user_id": 1,
-    "attendee_count": 3,
-    "start_time": "2026-12-10T14:30:00+05:30",
-    "end_time": "2026-12-10T10:00:00Z",
-    "idempotency_key": "req-001"
-  }'
-```
-
-```json
-{
-  "id": 1,
-  "room_id": 1,
-  "user_id": 1,
-  "idempotency_key": "req-001",
-  "attendee_count": 3,
-  "start_utc": "2026-12-10T09:00:00Z",
-  "end_utc": "2026-12-10T10:00:00Z",
-  "status": "CONFIRMED",
-  "created_at": "2026-12-09T17:15:00Z"
-}
-```
+| Method | Endpoint | Auth | Description | Status Codes |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/` | No | Serve interactive Workspace Booking web UI | `200` |
+| `POST` | `/auth/register` | No | Register user (salted PBKDF2 hash) & issue token | `201`, `409`, `422` |
+| `POST` | `/auth/login` | No | Verify password hash & issue bearer token | `200`, `401`, `422` |
+| `POST` | `/auth/logout` | Bearer | Revoke active session token | `200`, `401` |
+| `GET` | `/auth/me` | Bearer | Return currently authenticated user | `200`, `401` |
+| `GET` | `/rooms` | No | List all rooms with location details | `200` |
+| `GET` | `/rooms/{room_id}/bookings` | No | List room bookings (`include_cancelled`, `start_from`, `end_to`) | `200`, `400`, `404`, `422` |
+| `GET` | `/bookings/me` | Bearer | List bookings owned by the authenticated user | `200`, `401` |
+| `POST` | `/bookings` | Bearer | Create a booking (or replay idempotently) | `201`, `200`, `400`, `401`, `404`, `409`, `422` |
+| `GET` | `/bookings/{booking_id}` | Bearer | Retrieve a single booking by ID | `200`, `401`, `404` |
+| `PATCH` | `/bookings/{booking_id}` | Bearer | Update owned booking (room, attendees, or times) | `200`, `400`, `401`, `403`, `404`, `409`, `422` |
+| `POST` | `/bookings/{booking_id}/cancel` | Bearer | Soft-cancel owned booking (`CANCELLED`) | `200`, `401`, `403`, `404` |
+| `POST` | `/reset` | No | Reset database to initial seeded state (`ALLOW_RESET=true`) | `200`, `404` |

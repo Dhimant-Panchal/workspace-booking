@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Workspace Booking</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">WB</div>
+        <div>
+          <h1>Workspace Booking</h1>
+          <p class="subtitle">Room scheduling with UTC normalisation &amp; transactional conflict guards</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <a class="btn btn-ghost" href="/docs" target="_blank" rel="noopener">API Docs</a>
+        <button id="resetBtn" class="btn btn-ghost hidden" type="button">Reset Demo</button>
+        <div id="authSummary" class="auth-summary"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="banner" class="banner hidden" role="status" aria-live="polite"></div>
+
+    <div class="workspace-grid">
+      <aside class="panel rooms-panel">
+        <div class="panel-header">
+          <h2>Spaces</h2>
+          <span id="roomCountBadge" class="badge">0 rooms</span>
+        </div>
+        <div id="locationFilters" class="filter-pills"></div>
+        <div id="roomsList" class="rooms-list"></div>
+      </aside>
+
+      <section class="main-column">
+        <div class="panel schedule-panel">
+          <div class="panel-header wrap">
+            <div>
+              <h2 id="selectedRoomTitle">Select a room</h2>
+              <p id="selectedRoomMeta" class="muted"></p>
+            </div>
+            <label class="date-picker-label">
+              <span>Date (UTC)</span>
+              <input id="scheduleDate" type="date" />
+            </label>
+          </div>
+
+          <div class="timeline-legend">
+            <span><i class="dot dot-free"></i> Open slot (click to pre-fill)</span>
+            <span><i class="dot dot-busy"></i> Confirmed booking</span>
+          </div>
+          <div id="timelineGrid" class="timeline-grid"></div>
+        </div>
+
+        <div class="two-up">
+          <div class="panel">
+            <div class="panel-header">
+              <h2>Reserve Space</h2>
+              <span id="bookingCapacityHint" class="badge"></span>
+            </div>
+            <form id="bookingForm" class="stack-form">
+              <div class="form-row">
+                <label>
+                  <span>Room</span>
+                  <select id="bookingRoomSelect" required></select>
+                </label>
+                <label>
+                  <span>Attendees</span>
+                  <input id="bookingAttendees" type="number" min="1" value="2" required />
+                </label>
+              </div>
+              <div class="form-row three-col">
+                <label>
+                  <span>Date (UTC)</span>
+                  <input id="bookingDate" type="date" required />
+                </label>
+                <label>
+                  <span>Start (UTC)</span>
+                  <input id="bookingStart" type="time" value="10:00" required />
+                </label>
+                <label>
+                  <span>End (UTC)</span>
+                  <input id="bookingEnd" type="time" value="11:00" required />
+                </label>
+              </div>
+              <div class="form-row">
+                <label class="grow">
+                  <span>Idempotency Key</span>
+                  <div class="input-with-actions">
+                    <input id="bookingIdemKey" type="text" required />
+                    <button id="newIdemBtn" class="btn btn-sm btn-ghost" type="button">New Key</button>
+                    <button id="reuseIdemBtn" class="btn btn-sm btn-ghost" type="button" title="Reuse previous key to test 200 idempotent replay">Reuse Last</button>
+                  </div>
+                </label>
+              </div>
+              <button id="bookSubmitBtn" class="btn btn-primary" type="submit">Confirm Booking</button>
+            </form>
+          </div>
+
+          <div class="panel">
+            <div class="panel-header wrap">
+              <h2>My Bookings</h2>
+              <label class="checkbox-inline">
+                <input id="includeCancelledToggle" type="checkbox" />
+                <span>Show cancelled</span>
+              </label>
+            </div>
+            <div id="myBookingsContainer" class="bookings-list"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="authModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="authModalTitle">
+    <div class="modal-backdrop" data-close-modal="authModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="authModalTitle">Sign in to Workspace Booking</h2>
+        <button class="btn-icon" type="button" data-close-modal="authModal" aria-label="Close">&times;</button>
+      </div>
+
+      <div class="tabs">
+        <button id="tabLogin" class="tab active" type="button">Sign In</button>
+        <button id="tabRegister" class="tab" type="button">Create Account</button>
+      </div>
+
+      <div id="authModalError" class="inline-error hidden"></div>
+
+      <form id="loginForm" class="stack-form">
+        <label>
+          <span>Email</span>
+          <input id="loginEmail" type="email" placeholder="alice.morgan@example.com" required />
+        </label>
+        <label>
+          <span>Password</span>
+          <input id="loginPassword" type="password" placeholder="password123" required />
+        </label>
+        <button class="btn btn-primary" type="submit">Sign In</button>
+
+        <div class="demo-accounts">
+          <p class="muted small">Quick demo sign-in (password: <code>password123</code>):</p>
+          <div class="demo-chips">
+            <button class="chip demo-fill" type="button" data-email="alice.morgan@example.com">Alice Morgan</button>
+            <button class="chip demo-fill" type="button" data-email="bob.chen@example.com">Bob Chen</button>
+            <button class="chip demo-fill" type="button" data-email="claire.patel@example.com">Claire Patel</button>
+          </div>
+        </div>
+      </form>
+
+      <form id="registerForm" class="stack-form hidden">
+        <label>
+          <span>Full Name</span>
+          <input id="regName" type="text" placeholder="Jordan Taylor" required />
+        </label>
+        <label>
+          <span>Email</span>
+          <input id="regEmail" type="email" placeholder="jordan@example.com" required />
+        </label>
+        <label>
+          <span>Password (min 6 chars)</span>
+          <input id="regPassword" type="password" minlength="6" required />
+        </label>
+        <button class="btn btn-primary" type="submit">Create Account &amp; Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <div id="editModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="modal-backdrop" data-close-modal="editModal"></div>
+    <div class="modal-card">
+      <div class="modal-header">
+        <h2 id="editModalTitle">Update Booking</h2>
+        <button class="btn-icon" type="button" data-close-modal="editModal" aria-label="Close">&times;</button>
+      </div>
+      <div id="editModalError" class="inline-error hidden"></div>
+      <form id="editForm" class="stack-form">
+        <input id="editBookingId" type="hidden" />
+        <div class="form-row">
+          <label>
+            <span>Room</span>
+            <select id="editRoomSelect" required></select>
+          </label>
+          <label>
+            <span>Attendees</span>
+            <input id="editAttendees" type="number" min="1" required />
+          </label>
+        </div>
+        <div class="form-row three-col">
+          <label>
+            <span>Date (UTC)</span>
+            <input id="editDate" type="date" required />
+          </label>
+          <label>
+            <span>Start (UTC)</span>
+            <input id="editStart" type="time" required />
+          </label>
+          <label>
+            <span>End (UTC)</span>
+            <input id="editEnd" type="time" required />
+          </label>
+        </div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" type="button" data-close-modal="editModal">Cancel</button>
+          <button class="btn btn-primary" type="submit">Save Changes</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>
