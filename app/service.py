@@ -3,7 +3,13 @@ from __future__ import annotations
 import sqlite3
 from datetime import datetime, timezone
 
-from app.schemas import BookingCreate, BookingResponse
+from app.schemas import (
+    BookingCreate,
+    BookingResponse,
+    BookingUpdate,
+    RoomResponse,
+    UserResponse,
+)
 
 
 class BookingError(Exception):
@@ -23,6 +29,8 @@ class ConflictError(BookingError):
 
 
 def _to_utc_iso(dt: datetime) -> str:
+    if dt.tzinfo is None or dt.utcoffset() is None:
+        raise BadRequestError("datetime must be timezone-aware")
     return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
@@ -38,6 +46,49 @@ def _row_to_booking(row: sqlite3.Row) -> BookingResponse:
         status=row["status"],
         created_at=datetime.fromisoformat(row["created_at"]),
     )
+
+
+def _check_room_and_capacity(
+    conn: sqlite3.Connection,
+    room_id: int,
+    attendee_count: int,
+) -> None:
+    room = conn.execute(
+        "SELECT id, capacity FROM rooms WHERE id = ?",
+        (room_id,),
+    ).fetchone()
+    if room is None:
+        raise NotFoundError(f"Room {room_id} not found")
+
+    if attendee_count > room["capacity"]:
+        raise BadRequestError(
+            f"Attendee count {attendee_count} exceeds room capacity {room['capacity']}"
+        )
+
+
+def _ensure_no_overlap(
+    conn: sqlite3.Connection,
+    room_id: int,
+    start_utc: str,
+    end_utc: str,
+    exclude_booking_id: int | None = None,
+) -> None:
+    query = """
+        SELECT id FROM bookings
+        WHERE room_id = ?
+          AND status = 'CONFIRMED'
+          AND start_utc < ?
+          AND end_utc > ?
+    """
+    params: list[int | str] = [room_id, end_utc, start_utc]
+    if exclude_booking_id is not None:
+        query += " AND id != ?"
+        params.append(exclude_booking_id)
+    query += " LIMIT 1"
+
+    overlap = conn.execute(query, params).fetchone()
+    if overlap is not None:
+        raise ConflictError("Room is already booked for the requested time slot")
 
 
 def create_booking(
@@ -68,17 +119,7 @@ def create_booking(
             conn.execute("COMMIT;")
             return _row_to_booking(existing), False
 
-        room = conn.execute(
-            "SELECT id, capacity FROM rooms WHERE id = ?",
-            (payload.room_id,),
-        ).fetchone()
-        if room is None:
-            raise NotFoundError(f"Room {payload.room_id} not found")
-
-        if payload.attendee_count > room["capacity"]:
-            raise BadRequestError(
-                f"Attendee count {payload.attendee_count} exceeds room capacity {room['capacity']}"
-            )
+        _check_room_and_capacity(conn, payload.room_id, payload.attendee_count)
 
         user = conn.execute(
             "SELECT id FROM users WHERE id = ?",
@@ -87,19 +128,7 @@ def create_booking(
         if user is None:
             raise NotFoundError(f"User {payload.user_id} not found")
 
-        overlap = conn.execute(
-            """
-            SELECT id FROM bookings
-            WHERE room_id = ?
-              AND status = 'CONFIRMED'
-              AND start_utc < ?
-              AND end_utc > ?
-            LIMIT 1
-            """,
-            (payload.room_id, end_utc, start_utc),
-        ).fetchone()
-        if overlap is not None:
-            raise ConflictError("Room is already booked for the requested time slot")
+        _ensure_no_overlap(conn, payload.room_id, start_utc, end_utc)
 
         cursor = conn.execute(
             """
@@ -129,6 +158,91 @@ def create_booking(
         assert created is not None
         conn.execute("COMMIT;")
         return _row_to_booking(created), True
+    except Exception:
+        if conn.in_transaction:
+            conn.execute("ROLLBACK;")
+        raise
+
+
+def get_booking(conn: sqlite3.Connection, booking_id: int) -> BookingResponse:
+    row = conn.execute(
+        "SELECT * FROM bookings WHERE id = ?",
+        (booking_id,),
+    ).fetchone()
+    if row is None:
+        raise NotFoundError(f"Booking {booking_id} not found")
+    return _row_to_booking(row)
+
+
+def update_booking(
+    conn: sqlite3.Connection,
+    booking_id: int,
+    payload: BookingUpdate,
+) -> BookingResponse:
+    conn.execute("BEGIN IMMEDIATE;")
+    try:
+        existing = conn.execute(
+            "SELECT * FROM bookings WHERE id = ?",
+            (booking_id,),
+        ).fetchone()
+        if existing is None:
+            raise NotFoundError(f"Booking {booking_id} not found")
+
+        if existing["status"] == "CANCELLED":
+            raise ConflictError("Cannot update a cancelled booking")
+
+        target_room_id = (
+            payload.room_id if payload.room_id is not None else existing["room_id"]
+        )
+        target_attendee_count = (
+            payload.attendee_count
+            if payload.attendee_count is not None
+            else existing["attendee_count"]
+        )
+        target_start_utc = (
+            _to_utc_iso(payload.start_time)
+            if payload.start_time is not None
+            else existing["start_utc"]
+        )
+        target_end_utc = (
+            _to_utc_iso(payload.end_time)
+            if payload.end_time is not None
+            else existing["end_utc"]
+        )
+
+        if target_end_utc <= target_start_utc:
+            raise BadRequestError("end_time must be after start_time")
+
+        _check_room_and_capacity(conn, target_room_id, target_attendee_count)
+        _ensure_no_overlap(
+            conn,
+            target_room_id,
+            target_start_utc,
+            target_end_utc,
+            exclude_booking_id=booking_id,
+        )
+
+        conn.execute(
+            """
+            UPDATE bookings
+            SET room_id = ?, attendee_count = ?, start_utc = ?, end_utc = ?
+            WHERE id = ?
+            """,
+            (
+                target_room_id,
+                target_attendee_count,
+                target_start_utc,
+                target_end_utc,
+                booking_id,
+            ),
+        )
+        updated = conn.execute(
+            "SELECT * FROM bookings WHERE id = ?",
+            (booking_id,),
+        ).fetchone()
+        assert updated is not None
+        conn.execute("COMMIT;")
+        return _row_to_booking(updated)
     except Exception:
         if conn.in_transaction:
             conn.execute("ROLLBACK;")
@@ -168,6 +282,8 @@ def list_room_bookings(
     conn: sqlite3.Connection,
     room_id: int,
     include_cancelled: bool = False,
+    start_from: datetime | None = None,
+    end_to: datetime | None = None,
 ) -> list[BookingResponse]:
     room = conn.execute(
         "SELECT id FROM rooms WHERE id = ?",
@@ -176,18 +292,68 @@ def list_room_bookings(
     if room is None:
         raise NotFoundError(f"Room {room_id} not found")
 
-    if include_cancelled:
-        rows = conn.execute(
-            "SELECT * FROM bookings WHERE room_id = ? ORDER BY start_utc ASC, id ASC",
-            (room_id,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            """
-            SELECT * FROM bookings
-            WHERE room_id = ? AND status = 'CONFIRMED'
-            ORDER BY start_utc ASC, id ASC
-            """,
-            (room_id,),
-        ).fetchall()
+    start_from_utc = _to_utc_iso(start_from) if start_from is not None else None
+    end_to_utc = _to_utc_iso(end_to) if end_to is not None else None
+    if start_from_utc is not None and end_to_utc is not None and end_to_utc <= start_from_utc:
+        raise BadRequestError("end_to must be after start_from")
+
+    clauses = ["room_id = ?"]
+    params: list[int | str] = [room_id]
+
+    if not include_cancelled:
+        clauses.append("status = 'CONFIRMED'")
+    if start_from_utc is not None:
+        clauses.append("end_utc > ?")
+        params.append(start_from_utc)
+    if end_to_utc is not None:
+        clauses.append("start_utc < ?")
+        params.append(end_to_utc)
+
+    query = (
+        f"SELECT * FROM bookings WHERE {' AND '.join(clauses)} "
+        "ORDER BY start_utc ASC, id ASC"
+    )
+    rows = conn.execute(query, params).fetchall()
     return [_row_to_booking(row) for row in rows]
+
+
+def list_rooms(conn: sqlite3.Connection) -> list[RoomResponse]:
+    rows = conn.execute(
+        """
+        SELECT
+            r.id,
+            r.location_id,
+            l.name AS location_name,
+            l.timezone AS location_timezone,
+            r.name,
+            r.capacity
+        FROM rooms r
+        JOIN locations l ON l.id = r.location_id
+        ORDER BY r.id ASC
+        """
+    ).fetchall()
+    return [
+        RoomResponse(
+            id=row["id"],
+            location_id=row["location_id"],
+            location_name=row["location_name"],
+            location_timezone=row["location_timezone"],
+            name=row["name"],
+            capacity=row["capacity"],
+        )
+        for row in rows
+    ]
+
+
+def list_users(conn: sqlite3.Connection) -> list[UserResponse]:
+    rows = conn.execute(
+        "SELECT id, email, full_name FROM users ORDER BY id ASC"
+    ).fetchall()
+    return [
+        UserResponse(
+            id=row["id"],
+            email=row["email"],
+            full_name=row["full_name"],
+        )
+        for row in rows
+    ]

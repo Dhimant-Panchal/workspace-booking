@@ -30,7 +30,13 @@ CREATE TABLE IF NOT EXISTS bookings (
     end_utc TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'CONFIRMED' CHECK (status IN ('CONFIRMED', 'CANCELLED')),
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    CHECK (end_utc > start_utc)
+    CHECK (
+        start_utc GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*Z'
+        AND end_utc GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]T[0-9][0-9]:[0-9][0-9]:[0-9][0-9]*Z'
+        AND unixepoch(start_utc, 'subsec') IS NOT NULL
+        AND unixepoch(end_utc, 'subsec') IS NOT NULL
+        AND unixepoch(end_utc, 'subsec') > unixepoch(start_utc, 'subsec')
+    )
 );
 
 CREATE INDEX IF NOT EXISTS idx_bookings_room_status_time

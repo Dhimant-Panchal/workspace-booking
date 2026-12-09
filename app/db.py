@@ -54,6 +54,8 @@ def init_db(db_path: Path | str) -> None:
     conn = get_connection(db_path)
     try:
         conn.executescript(schema_sql)
+        conn.execute("PRAGMA journal_mode = WAL;")
+        conn.execute("PRAGMA synchronous = NORMAL;")
         conn.execute("PRAGMA foreign_keys = ON;")
         conn.execute("BEGIN IMMEDIATE;")
         _seed_data(conn)
