@@ -35,6 +35,55 @@ workspace-booking/
 - **Half-Open Interval Overlap Check**: Uses `[start_utc, end_utc)` semantics (`start_utc < requested_end AND end_utc > requested_start`) backed by `idx_bookings_room_status_time (room_id, status, start_utc, end_utc)`. Back-to-back bookings are permitted; overlapping ones return `409 Conflict`. Updates exclude the booking's own `id` (`AND id != ?`).
 - **UTC Normalisation & Idempotency**: Inputs require timezone-aware ISO-8601 datetimes normalised to canonical fixed-width UTC (`%Y-%m-%dT%H:%M:%S.%fZ`). Repeated `POST /bookings` requests with the same `idempotency_key` and payload return `200 OK`; mismatched payloads return `409 Conflict`.
 
+### Database Schema (3NF ERD)
+
+```mermaid
+erDiagram
+    LOCATIONS ||--o{ ROOMS : "has (ON DELETE RESTRICT)"
+    ROOMS ||--o{ BOOKINGS : "hosts (ON DELETE RESTRICT)"
+    USERS ||--o{ BOOKINGS : "makes (ON DELETE RESTRICT)"
+    USERS ||--o{ SESSIONS : "owns (ON DELETE CASCADE)"
+
+    LOCATIONS {
+        INTEGER id PK
+        TEXT name UK "NOT NULL"
+        TEXT timezone "NOT NULL"
+    }
+
+    ROOMS {
+        INTEGER id PK
+        INTEGER location_id FK "NOT NULL, UNIQUE(location_id, name)"
+        TEXT name "NOT NULL, UNIQUE(location_id, name)"
+        INTEGER capacity "NOT NULL, CHECK (capacity > 0)"
+    }
+
+    USERS {
+        INTEGER id PK
+        TEXT email UK "NOT NULL"
+        TEXT full_name "NOT NULL"
+        TEXT password_hash "NOT NULL (pbkdf2_sha256)"
+    }
+
+    SESSIONS {
+        TEXT token_hash PK "SHA-256 of bearer token"
+        INTEGER user_id FK "NOT NULL, INDEX idx_sessions_user_id"
+        TEXT created_at "NOT NULL, UTC ISO-8601"
+        TEXT expires_at "NOT NULL, UTC ISO-8601"
+    }
+
+    BOOKINGS {
+        INTEGER id PK
+        INTEGER room_id FK "NOT NULL"
+        INTEGER user_id FK "NOT NULL"
+        TEXT idempotency_key UK "NOT NULL, CHECK non-blank"
+        INTEGER attendee_count "NOT NULL, CHECK (attendee_count > 0)"
+        TEXT start_utc "NOT NULL, UTC *Z"
+        TEXT end_utc "NOT NULL, UTC *Z, CHECK end > start"
+        TEXT status "NOT NULL, CONFIRMED or CANCELLED"
+        TEXT created_at "NOT NULL, UTC ISO-8601"
+    }
+```
+
 ---
 
 ## Quick Start
